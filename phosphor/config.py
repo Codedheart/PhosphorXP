@@ -38,6 +38,7 @@ DEFAULTS: dict = {
     "meso_interval": 2.0,
     "auto_update": True,          # check GitHub for a newer release at startup / every 6 hours
     "level": None,                # learned from the HUD; needed when it shows % only
+    "goal": None,                 # countdown target, see phosphor/goals.py (None = next level)
     "theme": "green",             # see phosphor/themes.py
     "hotkeys": {
         "pause": "ctrl+shift+F6",

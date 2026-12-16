@@ -57,7 +57,8 @@ hotkeys in `config.json`.
   Deaths count as losses.
 - **5M / 10M** (right of the big number): EXP/hour over just the last 5 or 10 minutes.
 - **% LV/H**: the hourly rate as a percentage of your current level.
-- **NEXT LV**: time to level, based on your session EXP/HOUR.
+- **NEXT LV**: time to level, based on your session EXP/HOUR. You can point it at a different
+  target instead; see **Goals** below.
 - **MESO/H**: net change in your meso balance per hour, so shop spending counts against it.
 - **Over 1,000,000 EXP:** once you have a million EXP in a level, the HUD shows only the percentage.
   Phosphor XP keeps tracking by converting that percentage to EXP with the level's EXP table. It
@@ -67,6 +68,26 @@ hotkeys in `config.json`.
   (e.g. `LV62 @71.68%`).
 - **Auto-pause when no EXP** (off by default): stops the clock after N seconds without EXP and removes the idle time past that point,
   so town trips don't drag your rate down.
+
+### Goals
+
+Right-click > **Goal** changes what the **NEXT LV** line counts down to:
+
+| Goal | You enter | The line shows |
+|---|---|---|
+| **Next level** (default) | nothing | `NEXT LV 01:30:00`: time to finish the level |
+| **Reach a percentage** | e.g. `75` | `TO 75% 00:40:00`: time until you're at 75%. If you're already past it, it means 75% of the *next* level, and the right side shows where it ends (`LV31 75%`) |
+| **Gain a percentage** | e.g. `15` | `+15% 00:20:00`: time to gain 15% from where you were when you set it. It can run past 100%: +25% from 90% is the last 10% of this level plus 15% of the next |
+| **Timer** | e.g. `1:30`, `1h30`, `45m` | `TIMER 01:30:00`: a plain countdown of training time |
+
+- Percentages are per level, like the HUD, so a goal that runs into the next level uses that level's
+  own EXP requirement.
+- The timer counts tracked time, so it stops while you're paused (or auto-paused) and carries on
+  after **Reset session**.
+- When you get there the line says **GOAL REACHED!** (or **TIME'S UP!** in red) and the
+  celebration plays. Pick **Next level** to go back to the default, or **Restart** to run the same
+  goal again from where you are now.
+- Goals are remembered when you close the app. A timer picks up with the time it had left.
 
 ### How it avoids misreads
 

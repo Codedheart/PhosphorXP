@@ -3,7 +3,7 @@
 Every palette has the same seven roles:
   fg    main text          mid   secondary text     dim   labels / frame
   glow  text halo & lines  bg    background         scan  scanline colour
-  warn  alerts / level-up highlight
+  warn  alerts / level-up highlight     late  time's up (red)
 All palettes are dark-background on purpose: easy on the eyes over a game.
 """
 from __future__ import annotations
@@ -52,6 +52,18 @@ PALETTES: list[tuple[str, str, str, dict]] = [
     ("strawberry", "Strawberry Milk", "Soft & Cute",
      dict(fg="#FF9BBE", mid="#FFD6E2", dim="#8A5A6B", glow="#3A1A26", bg="#1A0E13", scan="#0E070A", warn="#FFF3F7")),
 ]
+
+# Red for "time's up" (same shades as Phosphor Count). One works for almost every palette;
+# a few need their own so it still stands out.
+LATE_DEFAULT = "#FF3B3B"
+LATE = {
+    "blood": "#FF8C8C",       # palette text is already red: go lighter
+    "bubblegum": "#FF2E3F",
+    "strawberry": "#FF4A4A",
+    "synth": "#FF2828",
+}
+for _k, _n, _g, _c in PALETTES:
+    _c.setdefault("late", LATE.get(_k, LATE_DEFAULT))
 
 THEMES: dict[str, dict] = {k: c for k, _n, _g, c in PALETTES}
 NAMES: dict[str, str] = {k: n for k, n, _g, _c in PALETTES}

@@ -21,6 +21,8 @@ from .engine import Engine, Result, grab, new_mss
 from .reader import read_exp, read_meso
 from .celebrate import LevelUpFX
 from .stats import ActiveClock, ExpTracker, MesoTracker, fmt_dur, fmt_int, fmt_short
+from . import goals
+from .goals import Goal
 
 from . import themes
 W_FULL = 300
@@ -42,6 +44,7 @@ class Overlay:
         self.clock = ActiveClock(now)
         self.exp = ExpTracker()
         self.exp.set_level(self.cfg.get("level"))      # remembered from last time
+        self.goal = Goal.from_dict(self.cfg.get("goal"), tracked=0.0)   # what NEXT LV counts down to
         self.meso = MesoTracker()
         self.paused = False
         self.auto_idle = False
@@ -221,7 +224,7 @@ class Overlay:
             self._text("r5", R, ry, self.f_small, anchor="ne", color="mid")
             self._text("r10", R, ry + sh, self.f_small, anchor="ne", color="mid")
             y += max(bh, 2 * sh)
-            c.create_line(L, y, R, y, fill=th["glow"])
+            c.create_line(L, y, R, y, fill=th["glow"], tags=("rule",))
             y += 4
             for left, right in (("gain", "lv"), ("eta", "pos"), ("meso", "mnet")):
                 self._text(left, L, y, self.f_mid, color="mid")
@@ -232,6 +235,7 @@ class Overlay:
         for yy in range(0, H, 3):
             c.create_line(0, yy, W, yy, fill=th["scan"], stipple="" if winapi.IS_WIN else "gray50",
                           tags=("scan",))
+        c.tag_raise("rule")      # the 1-pixel divider stays above the scanlines so it never vanishes
         self._render()
 
     # ------------------------------------------------------------- drawing
@@ -242,7 +246,8 @@ class Overlay:
         rate = self.exp.rate(t)
         r5 = self.exp.rate(t, 300)
         r10 = self.exp.rate(t, 600)
-        eta = self.exp.eta_seconds(rate)   # session EXP/hr
+        eta = self.goal.seconds_left(self.exp, rate, el)   # session EXP/hr; to the goal (default: next level)
+        self._check_goal(el)
         pct_h = self.exp.pct_of_level(rate)
         mr = self.meso.rates(t)
 
@@ -258,7 +263,7 @@ class Overlay:
         if self.cfg["compact"]:
             self._set("c1", f"XP/H {fmt_short(rate)}")
             self._set("c1r", f"5M {fmt_short(r5)}  {state.split()[0]}")
-            self._set("c2", f"LV IN {fmt_dur(eta)}")
+            self._set("c2", *self._goal_line(eta, compact=True))
             if self.update_busy:
                 self._set("c2r", self.update_busy.replace("DOWNLOADING", "DL"), "warn")
             elif self.update_rel:
@@ -279,9 +284,13 @@ class Overlay:
         gp = self.exp.pct_of_level(g)
         self._set("gain", f"GAIN {fmt_int(g)}" + (f" ({gp:.1f}%)" if gp is not None else ""))
         self._set("lv", f"LV +{self.exp.levels}" if self.exp.levels else "")
-        self._set("eta", f"NEXT LV {fmt_dur(eta)}")
+        self._set("eta", *self._goal_line(eta))
         lv = f"LV{self.exp.level} " if self.exp.level else ""
-        self._set("pos", f"{lv}@{self.exp.pct:.2f}%" if self.exp.started else lv.strip())
+        target = self.goal.target_text(self.exp.levels) if not self.goal.done else ""
+        if target:                                   # goal ends in a later level: show where
+            self._set("pos", target, "dim")
+        else:
+            self._set("pos", f"{lv}@{self.exp.pct:.2f}%" if self.exp.started else lv.strip(), "mid")
         if mr:
             self._set("meso", f"MESO/H {'+' if mr[0] >= 0 else ''}{fmt_short(mr[0])}")
             self._set("mnet", f"NET {fmt_short(self.meso.net)}")
@@ -304,6 +313,98 @@ class Overlay:
             self._set("status", self._fit("> NO EXP READ - RIGHT-CLICK > WHAT IT SEES"), "warn")
         else:
             self._set("status", self._fit(f"> {self.last_exp_text}" if self.last_exp_text else "> READY"), "dim")
+
+    def _goal_line(self, secs, compact: bool = False) -> tuple[str, str]:
+        """The countdown line: '<goal> hh:mm:ss', or a 'done' message."""
+        g = self.goal
+        if g.done:
+            if g.kind == goals.TIMER:
+                return ("TIME'S UP" if compact else "TIME'S UP!"), "late"
+            return ("GOAL DONE" if compact else "GOAL REACHED!"), "warn"
+        if compact:
+            name = {"level": "LV IN", "reach": f"{g.value:g}% IN", "gain": f"+{g.value:g}% IN",
+                    "timer": "TIMER"}[g.kind]
+            return f"{name} {fmt_dur(secs)}", "mid"
+        return f"{g.label()} {fmt_dur(secs)}", ("fg" if g.kind != goals.LEVEL else "mid")
+
+    def _check_goal(self, tracked: float) -> None:
+        """Celebrate once when a goal is reached."""
+        g = self.goal
+        if g.done or g.kind == goals.LEVEL or self.paused:
+            return
+        if g.reached(self.exp, tracked):
+            g.done = True
+            self._save_goal(tracked)
+            if g.kind == goals.TIMER:
+                self.flash(f"*** TIME'S UP *** ({goals.fmt_hm(g.value)} TRAINED)", 10)
+                self.celebrate(title="TIME'S UP!", subtitle=goals.fmt_hm(g.value) + " TRAINED")
+            else:
+                self.flash(f"*** GOAL REACHED *** ({g.menu_text().upper()})", 10)
+                self.celebrate(title="GOAL!", subtitle=g.menu_text().upper())
+
+    def set_goal(self, kind: str, value: float = 0.0) -> None:
+        tracked = self.clock.elapsed(time.monotonic())
+        self.goal = Goal(kind, value)
+        if kind == goals.TIMER:
+            self.goal.start(tracked)
+        elif self.exp.started:
+            self.goal.ensure_anchor(self.exp)       # from where you are right now
+        self._save_goal(tracked)
+        self.flash("GOAL: " + self.goal.menu_text().upper() if kind != goals.LEVEL else "GOAL: NEXT LEVEL", 4)
+        self._render()
+
+    def _save_goal(self, tracked: float | None = None) -> None:
+        if tracked is None:
+            tracked = self.clock.elapsed(time.monotonic())
+        self.cfg["goal"] = None if self.goal.kind == goals.LEVEL else dict(self.goal.to_dict(tracked), done=self.goal.done)
+        self.cfg.save()
+
+    def ask_goal(self, kind: str) -> None:
+        g = self.goal if self.goal.kind == kind else None
+        if kind == goals.REACH:
+            self._prompt("TRAIN UNTIL", "e.g. 75%  (past it: next level)", f"{g.value:g}" if g else "",
+                         lambda t: goals.parse_pct(t, goals.REACH), "0-99.99 %",
+                         lambda v: self.set_goal(goals.REACH, v))
+        elif kind == goals.GAIN:
+            self._prompt("GAIN THIS MUCH", "e.g. 15%  (can pass 100%)", f"{g.value:g}" if g else "",
+                         lambda t: goals.parse_pct(t, goals.GAIN), "0.01-1000 %",
+                         lambda v: self.set_goal(goals.GAIN, v))
+        elif kind == goals.TIMER:
+            self._prompt("TRAIN FOR", "e.g. 1:30, 1h30, 45m", goals.fmt_hm(g.value) if g else "",
+                         goals.parse_duration, "1 MIN - 24 H", lambda v: self.set_goal(goals.TIMER, v))
+
+    def _prompt(self, title: str, hint: str, initial: str, parse, bad: str, on_ok) -> None:
+        """Small themed input box beside the overlay (same style as Set level)."""
+        th = self.th
+        win = tk.Toplevel(self.root, bg=th["bg"], highlightthickness=1, highlightbackground=th["dim"])
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        tk.Label(win, text=title, fg=th["mid"], bg=th["bg"], font=self.f_small).pack(padx=14, pady=(10, 4))
+        var = tk.StringVar(value=initial)
+        ent = tk.Entry(win, textvariable=var, width=7, justify="center", font=self.f_big,
+                       fg=th["fg"], bg=th["bg"], insertbackground=th["fg"], relief="flat",
+                       highlightthickness=1, highlightbackground=th["dim"], highlightcolor=th["fg"])
+        ent.pack(padx=14)
+        tk.Label(win, text=hint, fg=th["dim"], bg=th["bg"], font=self.f_small).pack(padx=14, pady=(4, 0))
+        msg = tk.Label(win, text="ENTER = OK   ESC = CANCEL", fg=th["dim"], bg=th["bg"], font=self.f_small)
+        msg.pack(padx=14, pady=(2, 10))
+
+        def ok(_e=None):
+            v = parse(var.get())
+            if v is None:
+                msg.configure(text=bad, fg=th["warn"])
+                return
+            win.destroy()
+            on_ok(v)
+
+        ent.bind("<Return>", ok)
+        ent.bind("<KP_Enter>", ok)
+        win.bind("<Escape>", lambda _e: win.destroy())
+        win.update_idletasks()
+        x, y = self._menu_pos(win, self.root.winfo_rootx(), self.root.winfo_rooty())
+        win.geometry(f"+{x}+{y}")
+        win.after(50, lambda: (winapi.foreground(win.winfo_id()), ent.focus_force(), ent.select_range(0, "end")))
+        self._prompt_win = win
 
     def _fit(self, text: str) -> str:
         room = self.W - 24
@@ -424,6 +525,11 @@ class Overlay:
     def reset(self) -> None:
         self._save_history()
         now = time.monotonic()
+        tracked = self.clock.elapsed(now)
+        self.goal.shift_levels(self.exp.levels)      # same target, new session's level counter
+        if self.goal.kind == goals.TIMER and self.goal.started_at is not None:
+            left = self.goal.timer_left(tracked)     # the session clock restarts at 0: keep time left
+            self.goal.start(-(self.goal.value - (left or 0.0)))
         self.exp.reset()
         self.meso.reset()
         self.clock.reset(now, running=not self.paused)
@@ -485,14 +591,16 @@ class Overlay:
         win.geometry(f"+{x}+{y}")
         win.after(50, lambda: (winapi.foreground(win.winfo_id()), ent.focus_force(), ent.select_range(0, "end")))
 
-    def celebrate(self) -> None:
-        self.flash(f"*** LEVEL UP *** (+{self.exp.levels} THIS SESSION)", 8)
+    def celebrate(self, title: str | None = None, subtitle: str | None = None) -> None:
+        if title is None:
+            self.flash(f"*** LEVEL UP *** (+{self.exp.levels} THIS SESSION)", 8)
         if self.fx:
             self.fx.stop()
         big = self.f_mid if self.cfg["compact"] else self.f_big
+        extra = {"title": title} if title else {}
         self.fx = LevelUpFX(self.canvas, self.th, big, self.f_small, self.W, self.H,
                             max(1, self.exp.levels), bool(self.cfg["compact"]),
-                            on_done=lambda: setattr(self, "fx", None))
+                            on_done=lambda: setattr(self, "fx", None), subtitle=subtitle, **extra)
 
     def toggle_compact(self) -> None:
         self.cfg["compact"] = not self.cfg["compact"]
@@ -526,6 +634,7 @@ class Overlay:
         if self.dialog:
             self.dialog.close()
         self._save_history()
+        self._save_goal()
         if self.root.winfo_viewable():
             self.cfg["x"], self.cfg["y"] = self.root.winfo_rootx(), self.root.winfo_rooty()
         self.cfg.save()
@@ -566,6 +675,21 @@ class Overlay:
         if self.cfg["meso_region"]:
             m.add_command(label="Clear meso region", command=self._clear_meso)
         m.add_command(label="What it sees...", command=self.show_debug)
+        gm = tk.Menu(m, tearoff=0, bg=th["bg"], fg=th["fg"], activebackground=th["glow"], font=self.f_small)
+        gv = tk.StringVar(value=self.goal.kind)
+        gm.add_radiobutton(label="Next level (default)", value=goals.LEVEL, variable=gv,
+                           command=lambda: self.set_goal(goals.LEVEL))
+        gm.add_radiobutton(label="Reach a percentage...", value=goals.REACH, variable=gv,
+                           command=lambda: self.ask_goal(goals.REACH))
+        gm.add_radiobutton(label="Gain a percentage...", value=goals.GAIN, variable=gv,
+                           command=lambda: self.ask_goal(goals.GAIN))
+        gm.add_radiobutton(label="Timer (hours / minutes)...", value=goals.TIMER, variable=gv,
+                           command=lambda: self.ask_goal(goals.TIMER))
+        if self.goal.kind != goals.LEVEL:
+            gm.add_separator()
+            gm.add_command(label=f"Restart: {self.goal.menu_text()}",
+                           command=lambda: self.set_goal(self.goal.kind, self.goal.value))
+        m.add_cascade(label=f"Goal: {self.goal.menu_text()}" + (" (done)" if self.goal.done else ""), menu=gm)
         m.add_command(label="Set level...", command=self.ask_level)
         m.add_command(label="Test level-up animation", command=self.celebrate)
         m.add_separator()
@@ -604,7 +728,7 @@ class Overlay:
         m.add_command(label=f"{APP_NAME} {self._version_label()}", state="disabled")
         m.add_separator()
         m.add_command(label="Exit", command=self.quit)
-        self._menu_vars = (v, v2, v3, ov, iv, tv, av)  # keep references alive
+        self._menu_vars = (v, v2, v3, ov, iv, tv, av, gv)  # keep references alive
         x, y = self._menu_pos(m, e.x_root, e.y_root)
         self._menu_open = True
         m.bind("<Unmap>", lambda _e: self._menu_closed())

@@ -11,11 +11,14 @@ CHEERS = ("GG!", "NICE!", "DING!", "LET'S GO!", "POG", "+1 LV")
 
 class LevelUpFX:
     def __init__(self, canvas, theme: dict, big_font, small_font, W: int, H: int,
-                 levels: int, compact: bool, on_done=None) -> None:
+                 levels: int, compact: bool, on_done=None, title: str = TITLE,
+                 subtitle: str | None = None) -> None:
         self.c, self.th = canvas, theme
         self.fb, self.fs = big_font, small_font
         self.W, self.H = W, H
         self.levels = levels
+        self.title_text = title
+        self.subtitle = subtitle
         self.compact = compact
         self.on_done = on_done
         self.frame = 0
@@ -32,7 +35,7 @@ class LevelUpFX:
         self.flash = c.create_rectangle(0, 0, W, H, fill=th["mid"], outline="", tags=("fx",))
         th_h = self.fb.metrics("linespace")
         sub_h = 0 if self.compact else self.fs.metrics("linespace")
-        bw = min(W - 24, self.fb.measure(TITLE + "█") + 40)
+        bw = min(W - 24, self.fb.measure(self.title_text + "█") + 40)
         bh = th_h + sub_h + 14
         self.box = (W / 2 - bw / 2, H / 2 - bh / 2, W / 2 + bw / 2, H / 2 + bh / 2)
         x0, y0, x1, y1 = self.box
@@ -51,7 +54,7 @@ class LevelUpFX:
             lv = f"LV +{self.levels}" if self.levels > 1 else "LEVEL GET"
             self.sub = c.create_text(W / 2, ty + th_h, text="", font=self.fs, anchor="n",
                                      fill=th["mid"], tags=("fx", "banner"))
-            self.sub_text = f"* {lv}  ·  {self.cheer} *"
+            self.sub_text = f"* {self.subtitle or lv}  ·  {self.cheer} *"
         self._lift()
 
     def _lift(self) -> None:
@@ -99,12 +102,13 @@ class LevelUpFX:
             c.delete(self.flash)
 
         # 2. typewriter title, then blink
-        n = min(len(TITLE), max(0, (f - 4) // 2))
-        if f < 4 + 2 * len(TITLE) + 2:
-            txt = TITLE[:n] + ("█" if f % 4 < 2 else " ")
+        T = self.title_text
+        n = min(len(T), max(0, (f - 4) // 2))
+        if f < 4 + 2 * len(T) + 2:
+            txt = T[:n] + ("█" if f % 4 < 2 else " ")
             col = th["fg"]
         else:
-            txt = TITLE
+            txt = T
             col = th["warn"] if (f // 5) % 2 else th["fg"]
         c.itemconfigure(self.title, text=txt, fill=col)
         for g in self.title_glow:
@@ -112,7 +116,7 @@ class LevelUpFX:
 
         # 3. subtitle types in after the title
         if self.sub is not None:
-            k = max(0, f - (6 + 2 * len(TITLE)))
+            k = max(0, f - (6 + 2 * len(T)))
             c.itemconfigure(self.sub, text=self.sub_text[:k])
 
         # 4. confetti bursts + twinkles
