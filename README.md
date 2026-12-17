@@ -103,10 +103,12 @@ back to its native size, and it handles crisp 1:1 and smoothly scaled UI (tested
 
 ## Updates
 
-The downloaded app checks GitHub for a newer release a few seconds after it starts, then every
-6 hours. When there is one, the status line shows **UPDATE v1.x >**. Click it, then **INSTALL**.
-It downloads the new zip, checks it (size, SHA-256 and zip integrity), closes, swaps in the new
-files and reopens with **UPDATED TO v1.x**. If anything goes wrong, it puts the old version back
+When the downloaded app starts, it checks GitHub before it begins tracking. If there's a newer
+release it installs it right away: it downloads the zip, checks it (size, SHA-256 and zip
+integrity), closes, swaps in the new files and reopens with **UPDATED TO v1.x**, all before your
+session begins. While it's running it only looks once an hour and never installs by itself:
+the status line shows **UPDATE v1.x >**, and the update goes in next time you start the app
+(or click it, then **INSTALL**). If anything goes wrong, it puts the old version back
 and says **UPDATE FAILED - OLD VERSION KEPT**.
 
 Right-click has **Check for updates**, a toggle to turn the automatic checks off, and shows the
@@ -144,7 +146,7 @@ Phosphor XP only does what screen recorders, OBS and Discord overlays do:
 It never opens the game process, reads or writes game memory or files, injects DLLs, hooks
 DirectX or input, or sends keystrokes or clicks. It doesn't need admin rights, so don't run it as
 admin. Its only network traffic is the update check (one small request to GitHub's API at
-startup and every 6 hours) and the update download when you click INSTALL. Turn the automatic
+startup and every hour) and the update download. Turn the automatic
 check off in the menu if you prefer.
 
 There's no guarantee about how Nexon treats any third-party program. Read-only screen trackers

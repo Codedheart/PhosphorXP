@@ -26,8 +26,8 @@ from .goals import Goal
 
 from . import themes
 W_FULL = 300
-UPDATE_CHECK_MS = 6 * 3600 * 1000      # re-check GitHub every 6 hours while open
-UPDATE_FIRST_MS = 4000                 # first check a few seconds after startup
+UPDATE_CHECK_MS = 3600 * 1000           # while open: look for a newer release hourly (just a notice)
+STARTUP_UPDATE_SEC = 60                 # at launch: give up updating after this long and carry on
 SAMPLE_SEC = 60                        # how often level/% goes to the shared folder for Phosphor Loot
 ASSETS = Path(__file__).parent / "assets"
 
@@ -90,7 +90,7 @@ class Overlay:
         self.root.after(250, self._tick)
         self.root.after(500, self._blink)
         self.root.after(2000, self._keep_on_top)
-        self.root.after(UPDATE_FIRST_MS, self._auto_check)
+        self._starting = True              # until the launch-time update check is done
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
 
         self._report_last_update()
@@ -870,6 +870,50 @@ class Overlay:
         elif result == "fail":
             self.flash("UPDATE FAILED - OLD VERSION KEPT", 8)
 
+    # ---------------------------------------------------------------- updates
+    # At launch, before anything starts, a newer release is downloaded and
+    # installed straight away (the app restarts into it). After that it never
+    # installs by itself: later checks only show a notice, so nothing you're
+    # in the middle of is cut short by an update.
+    def _startup_update(self) -> None:
+        where = updater.app_dir()
+        if not (self.cfg.get("auto_update", True) and updater.parse_version(VERSION) and where
+                and updater.location_problem(where) is None):
+            self._begin()
+            return
+        self.update_busy = "CHECKING FOR UPDATES..."
+        self.root.after(STARTUP_UPDATE_SEC * 1000, self._startup_timeout)
+        stage = updater.staging_dir()
+
+        def work():
+            try:
+                rel = updater.latest_release()
+                if not rel or not updater.is_newer(rel.version, updater.parse_version(VERSION)):
+                    self.upd_q.put(("startup", None))
+                    return
+                if not rel.asset_url:
+                    self.upd_q.put(("startup", rel))          # still building: offer it later
+                    return
+                stage.mkdir(parents=True, exist_ok=True)
+                z = updater.download(rel, stage / updater.ASSET, progress=lambda f: self.upd_q.put(("progress", f)))
+                self.upd_q.put(("startup_ready", updater.extract(z, stage / "new"), rel))
+            except Exception:
+                self.upd_q.put(("startup", None))
+        threading.Thread(target=work, daemon=True, name="phosphor-startup-update").start()
+
+    def _startup_timeout(self) -> None:
+        if self._starting:
+            self._begin()
+
+    def _begin(self) -> None:
+        """Launch-time update is settled: start working, and look for updates hourly."""
+        if not self._starting or self._closing:
+            return
+        self._starting = False
+        self.update_busy = None
+        self.engine.start()
+        self.root.after(UPDATE_CHECK_MS, self._auto_check)
+
     def _auto_check(self) -> None:
         if self._closing:
             return
@@ -896,7 +940,19 @@ class Overlay:
             except queue.Empty:
                 return
             kind = msg[0]
-            if kind == "checked":
+            if kind == "startup":
+                if msg[1]:
+                    self.update_rel = msg[1]
+                self._begin()
+            elif kind == "startup_ready":
+                if self._starting:
+                    self._install(msg[1], msg[2])
+                    if self._closing:
+                        return
+                    self._begin()                      # install failed: carry on with this version
+                else:
+                    self.update_rel = msg[2]
+            elif kind == "checked":
                 _k, rel, manual, err = msg
                 mine = updater.parse_version(VERSION)
                 if err:
@@ -920,6 +976,8 @@ class Overlay:
                     return
             elif kind == "failed":
                 self.update_busy = None
+                if self._starting:
+                    self._begin()
                 self.flash(f"UPDATE FAILED: {msg[1]}", 8)
 
     def _dialog(self, title: str, body: str, buttons) -> None:
@@ -1032,7 +1090,7 @@ class Overlay:
         refresh()
 
     def run(self) -> None:
-        self.engine.start()
+        self.root.after(200, self._startup_update)
         self.root.mainloop()
 
 
