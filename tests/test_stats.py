@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from phosphor.stats import ActiveClock, ExpTracker, MesoTracker, req_interval  # noqa: E402
+from phosphor.stats import ActiveClock, ExpTracker, req_interval  # noqa: E402
 
 R1 = 95_700          # level 30 (68,601 is 71.68%)
 R2 = 108_480         # level 31
@@ -94,18 +94,6 @@ def test_rebase_after_pause():
     t.feed(20, *reading(70_000, R1))
     t.feed(30, *reading(71_000, R1))
     assert t.gained == 2_000
-
-
-def test_meso_needs_two_reads():
-    m = MesoTracker()
-    assert m.feed(0, 1_000) == "wait"
-    assert m.feed(1, 1_000) == "baseline"
-    assert m.feed(2, 9_999) == "wait"          # one-off misread ignored
-    m.feed(3, 1_500)
-    m.feed(4, 1_500)
-    m.feed(5, 1_200)
-    m.feed(6, 1_200)
-    assert m.net == 200 and m.earned == 500 and m.spent == 300
 
 
 def test_clock():

@@ -8,7 +8,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from phosphor.reader import parse_exp, read_exp, read_meso  # noqa: E402
+from phosphor.reader import parse_exp, read_exp  # noqa: E402
 
 FX = Path(__file__).parent / "fixtures"
 
@@ -58,16 +58,8 @@ def test_parse_exp_variants():
     assert parse_exp("178.82%") is None
 
 
-def test_meso_fixtures():
-    for name in ("inventory_gh7.png", "inventory_gh11.png", "inventory_gh28.png"):
-        img = load(name)
-        assert read_meso(img)[0] == 18_047, name                      # whole inventory
-        assert read_meso(img[int(img.shape[0] * 0.8):])[0] == 18_047, name  # loose box
-
-
 def test_blank_regions_read_nothing():
     assert read_exp(np.zeros((30, 120, 3), np.uint8))[0] is None
-    assert read_meso(np.full((20, 120, 3), 255, np.uint8))[0] is None
     noise = np.random.default_rng(1).integers(0, 255, (30, 150, 3), dtype=np.uint8)
     assert read_exp(noise)[0] is None
 

@@ -25,7 +25,6 @@ DEFAULTS: dict = {
     # "client" coordinates are relative to the game window's client area, so
     # moving the game window doesn't break them.
     "exp_region": None,
-    "meso_region": None,
     "window_titles": ["MapleStory Worlds", "MapleStory"],
     "x": 80,
     "y": 80,
@@ -35,7 +34,6 @@ DEFAULTS: dict = {
     "hide_from_capture": True,
     "idle_pause_sec": 0,          # 0 = off; otherwise auto-pause after this long with no EXP
     "exp_interval": 1.0,          # seconds between EXP reads
-    "meso_interval": 2.0,
     "auto_update": True,          # check GitHub for a newer release at startup / every 6 hours
     "level": None,                # learned from the HUD; needed when it shows % only
     "goal": None,                 # countdown target, see phosphor/goals.py (None = next level)
@@ -72,7 +70,7 @@ class Config(dict):
 def append_history(row: dict) -> None:
     """One line per finished session in history.csv."""
     path = data_dir() / "history.csv"
-    cols = ["ended", "duration_min", "exp_gained", "exp_per_hr", "levels", "meso_net", "meso_per_hr"]
+    cols = ["ended", "duration_min", "exp_gained", "exp_per_hr", "levels"]
     new = not path.exists()
     with path.open("a", encoding="utf-8") as f:
         if new:

@@ -14,13 +14,13 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageTk
 
-from . import updater, winapi
+from . import shared, updater, winapi
 from .config import APP_NAME, Config, append_history
 from .version import VERSION
 from .engine import Engine, Result, grab, new_mss
-from .reader import read_exp, read_meso
+from .reader import read_exp
 from .celebrate import LevelUpFX
-from .stats import ActiveClock, ExpTracker, MesoTracker, fmt_dur, fmt_int, fmt_short
+from .stats import ActiveClock, ExpTracker, fmt_dur, fmt_int, fmt_short
 from . import goals
 from .goals import Goal
 
@@ -28,6 +28,7 @@ from . import themes
 W_FULL = 300
 UPDATE_CHECK_MS = 6 * 3600 * 1000      # re-check GitHub every 6 hours while open
 UPDATE_FIRST_MS = 4000                 # first check a few seconds after startup
+SAMPLE_SEC = 60                        # how often level/% goes to the shared folder for Phosphor Loot
 ASSETS = Path(__file__).parent / "assets"
 
 
@@ -45,15 +46,14 @@ class Overlay:
         self.exp = ExpTracker()
         self.exp.set_level(self.cfg.get("level"))      # remembered from last time
         self.goal = Goal.from_dict(self.cfg.get("goal"), tracked=0.0)   # what NEXT LV counts down to
-        self.meso = MesoTracker()
         self.paused = False
         self.auto_idle = False
+        self._last_sample = 0.0
         self.last_gain_at = now
         self.status = ""
         self.status_until = 0.0
         self.last_exp_ok_at = 0.0
         self.last_exp_text = ""
-        self.meso_seen_at = 0.0
         self.blink = False
         self.upd_q: "queue.Queue[tuple]" = queue.Queue()
         self.update_rel: updater.Release | None = None   # newer release found on GitHub
@@ -199,7 +199,7 @@ class Overlay:
         lh = self.f_mid.metrics("linespace")
         sh = self.f_small.metrics("linespace")
         bh = self.f_big.metrics("linespace")
-        H = (8 + 2 * lh + 10) if compact else (7 + sh + 2 + sh - 3 + max(bh, 2 * sh) + 4 + 3 * lh + sh + 10)
+        H = (8 + 2 * lh + 10) if compact else (7 + sh + 2 + sh - 3 + max(bh, 2 * sh) + 4 + 2 * lh + sh + 10)
         self.W, self.H = W, H
         self.root.geometry(f"{W}x{H}")
         c.configure(width=W, height=H, bg=th["bg"])
@@ -226,7 +226,7 @@ class Overlay:
             y += max(bh, 2 * sh)
             c.create_line(L, y, R, y, fill=th["glow"], tags=("rule",))
             y += 4
-            for left, right in (("gain", "lv"), ("eta", "pos"), ("meso", "mnet")):
+            for left, right in (("gain", "lv"), ("eta", "pos")):
                 self._text(left, L, y, self.f_mid, color="mid")
                 self._text(right, R, y, self.f_mid, anchor="ne", color="mid")
                 y += lh
@@ -249,7 +249,6 @@ class Overlay:
         eta = self.goal.seconds_left(self.exp, rate, el)   # session EXP/hr; to the goal (default: next level)
         self._check_goal(el)
         pct_h = self.exp.pct_of_level(rate)
-        mr = self.meso.rates(t)
 
         if self.paused:
             state = "‖ PAUSED"
@@ -269,7 +268,7 @@ class Overlay:
             elif self.update_rel:
                 self._set("c2r", f"UPD {self.update_rel.tag} >", "warn")
             else:
-                self._set("c2r", f"$ {fmt_short(mr[0]) if mr else '--'}/H", "mid")
+                self._set("c2r", f"10M {fmt_short(r10)}", "mid")
             return
 
         cursor = "█" if self.blink else " "
@@ -291,15 +290,6 @@ class Overlay:
             self._set("pos", target, "dim")
         else:
             self._set("pos", f"{lv}@{self.exp.pct:.2f}%" if self.exp.started else lv.strip(), "mid")
-        if mr:
-            self._set("meso", f"MESO/H {'+' if mr[0] >= 0 else ''}{fmt_short(mr[0])}")
-            self._set("mnet", f"NET {fmt_short(self.meso.net)}")
-        elif self.cfg["meso_region"]:
-            self._set("meso", "MESO/H --" if self.meso.balance is not None else "MESO  OPEN INVENTORY")
-            self._set("mnet", "")
-        else:
-            self._set("meso", "MESO  NO REGION")
-            self._set("mnet", "")
 
         if now < self.status_until:
             self._set("status", self._fit(self.status), "warn")
@@ -454,7 +444,19 @@ class Overlay:
                 break
             self._handle(r)
         self._check_idle()
+        self._share_sample()
         self._render()
+
+    def _share_sample(self) -> None:
+        """Once a minute while EXP is moving, note level and % in the shared
+        folder so Phosphor Loot's training history can show % of a level per
+        hour for each map."""
+        now = time.monotonic()
+        if now - self._last_sample < SAMPLE_SEC or self.paused or self.auto_idle or not self.exp.started:
+            return
+        self._last_sample = now
+        shared.append("xp_samples.jsonl", {"t": round(time.time(), 1), "lv": self.exp.level,
+                                           "pct": round(self.exp.pct, 3)})
 
     def _handle(self, r: Result) -> None:
         if r.kind == "status":
@@ -491,10 +493,6 @@ class Overlay:
                     self.clock.start(r.t)
             if res == "rebased":
                 self.flash("EXP JUMP: NEW BASELINE", 6)
-        elif r.kind == "meso" and r.ok:
-            self.meso_seen_at = r.t
-            if not self.paused:
-                self.meso.feed(self.clock.elapsed(r.t), int(r.value))
 
     def _check_idle(self) -> None:
         limit = float(self.cfg["idle_pause_sec"] or 0)
@@ -514,7 +512,6 @@ class Overlay:
             self.paused = False
             self.auto_idle = False
             self.exp.rebase()
-            self.meso.rebase()
             self.clock.start(now)
             self.last_gain_at = now
             self.flash("RESUMED", 2)
@@ -531,7 +528,6 @@ class Overlay:
             left = self.goal.timer_left(tracked)     # the session clock restarts at 0: keep time left
             self.goal.start(-(self.goal.value - (left or 0.0)))
         self.exp.reset()
-        self.meso.reset()
         self.clock.reset(now, running=not self.paused)
         self.auto_idle = False
         self.last_gain_at = now
@@ -542,15 +538,12 @@ class Overlay:
         el = self.clock.elapsed(now)
         if el < 60 or not self.exp.started:
             return
-        mr = self.meso.rates(el)
         append_history({
             "ended": time.strftime("%Y-%m-%d %H:%M"),
             "duration_min": round(el / 60, 1),
             "exp_gained": int(self.exp.gained),
             "exp_per_hr": int(self.exp.rate(el) or 0),
             "levels": self.exp.levels,
-            "meso_net": self.meso.net,
-            "meso_per_hr": int(mr[0]) if mr else "",
         })
 
     def ask_level(self) -> None:
@@ -671,9 +664,6 @@ class Overlay:
         m.add_command(label=f"Reset session    [{hk['reset']}]", command=self.reset)
         m.add_separator()
         m.add_command(label="Select EXP region...", command=lambda: self.pick_region("exp"))
-        m.add_command(label="Select meso region...", command=lambda: self.pick_region("meso"))
-        if self.cfg["meso_region"]:
-            m.add_command(label="Clear meso region", command=self._clear_meso)
         m.add_command(label="What it sees...", command=self.show_debug)
         gm = tk.Menu(m, tearoff=0, bg=th["bg"], fg=th["fg"], activebackground=th["glow"], font=self.f_small)
         gv = tk.StringVar(value=self.goal.kind)
@@ -807,11 +797,6 @@ class Overlay:
             px[0, y] = px[w - 1, y] = edge
         return ImageTk.PhotoImage(im, master=self.root)
 
-    def _clear_meso(self) -> None:
-        self.cfg["meso_region"] = None
-        self.cfg.save()
-        self.meso.reset()
-
     # ------------------------------------------------------- region picker
     def pick_region(self, kind: str) -> None:
         self.engine.hold.set()
@@ -853,18 +838,12 @@ class Overlay:
         self.cfg.save()
         self.engine.region_changed(kind)
         crop = shot[y:y + h, x:x + w]
-        if kind == "exp":
-            r, _ = read_exp(crop)
-            self.exp.reset() if not self.exp.started else self.exp.rebase()
-            if r:
-                self.flash(f"EXP REGION OK: {r.exp:,} [{r.pct:.2f}%]", 6)
-            else:
-                self.flash("CAN'T READ EXP - BOX JUST THE NUMBERS", 10)
+        r, _ = read_exp(crop)
+        self.exp.reset() if not self.exp.started else self.exp.rebase()
+        if r:
+            self.flash(f"EXP REGION OK: {r.exp:,} [{r.pct:.2f}%]", 6)
         else:
-            v, _ = read_meso(crop)
-            self.meso.reset()
-            self.flash(f"MESO REGION OK: {v:,}" if v is not None else
-                       "CAN'T READ MESOS - BOX THE WHITE FIELD", 8)
+            self.flash("CAN'T READ EXP - BOX JUST THE NUMBERS", 10)
         if not in_game:
             self.flash("NO GAME WINDOW - SAVED AS SCREEN POS", 8)
 
@@ -1020,7 +999,7 @@ class Overlay:
         self.debug_win = win
         win.after(200, lambda: win.winfo_exists() and winapi.exclude_from_capture(win.winfo_id(), True))
         labels = {}
-        for kind in ("exp", "meso"):
+        for kind in ("exp",):
             tk.Label(win, text=kind.upper(), fg=th["dim"], bg=th["bg"], font=self.f_small).pack(anchor="w", padx=8)
             img = tk.Label(win, bg=th["bg"])
             img.pack(anchor="w", padx=8)
@@ -1116,7 +1095,6 @@ class RegionPicker:
 
     HELP = {
         "exp": "DRAG A BOX AROUND THE EXP NUMBERS, e.g. 68,601 [71.68%]  -  ESC TO CANCEL",
-        "meso": "OPEN INVENTORY, THEN DRAG A BOX AROUND THE WHITE MESO FIELD  -  ESC TO CANCEL",
     }
 
     def __init__(self, root, shot: np.ndarray, area, kind: str, th: dict, font, on_done) -> None:

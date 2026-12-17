@@ -1,8 +1,9 @@
 # Phosphor XP
 
 A small always-on-top EXP/hour overlay for **MapleStory Worlds (Artale / Classic)**, with a
-CRT-terminal look and 18 color palettes. It reads the EXP numbers and the inventory meso count off
-your screen, the same way a screen recorder would.
+CRT-terminal look and 18 color palettes. It reads the EXP numbers off your screen, the same way a
+screen recorder would. For mesos per hour, use its sibling app
+[Phosphor Loot](https://github.com/Codedheart/PhosphorLoot), which reads every meso pickup.
 
 ```
 PHOSPHOR-XP █              ● 00:20:04
@@ -11,7 +12,6 @@ EXP / HOUR                  9.30% LV/H
                              10M 1.22M
 GAIN 67,003 (70.0%)             LV +1
 NEXT LV 00:06:09              @71.68%
-MESO/H +45.2K                NET 15.1K
 > EXP 68,601 [71.68%]
 ```
 
@@ -29,11 +29,8 @@ under *Assets*.
 4. Right-click the overlay and choose **Select EXP region…**. You'll see a frozen screenshot of the
    game: drag a box around the numbers after `EXP.` (for example `68,601 [71.68%]`). The status
    line confirms what it read.
-5. (Optional) Open your inventory, then choose **Select meso region…** and box the white meso field.
-   Mesos only update while the inventory is open, so open it now and then.
-
-Regions are saved relative to the game window, so you can move the game without redoing them.
-If you change the game's resolution or UI size, select them again. All settings are saved in
+The region is saved relative to the game window, so you can move the game without redoing it.
+If you change the game's resolution or UI size, select it again. All settings are saved in
 `%APPDATA%\PhosphorXP` and carry over to new versions.
 
 ## Controls
@@ -59,7 +56,6 @@ hotkeys in `config.json`.
 - **% LV/H**: the hourly rate as a percentage of your current level.
 - **NEXT LV**: time to level, based on your session EXP/HOUR. You can point it at a different
   target instead; see **Goals** below.
-- **MESO/H**: net change in your meso balance per hour, so shop spending counts against it.
 - **Over 1,000,000 EXP:** once you have a million EXP in a level, the HUD shows only the percentage.
   Phosphor XP keeps tracking by converting that percentage to EXP with the level's EXP table. It
   learns your level the first time it sees the EXP number, follows your level-ups and remembers the
@@ -101,7 +97,6 @@ range. This means:
   costs far less than that. Each level-up plays a short CRT celebration on the overlay.
 - Anything unusual (a level-up, an EXP drop, a big jump, a character switch) has to show up in two
   readings in a row before it counts.
-- Mesos also have to be read the same twice in a row before they count.
 
 The reader doesn't use an OCR engine. It matches the game's own pixel font after scaling the crop
 back to its native size, and it handles crisp 1:1 and smoothly scaled UI (tested at 1.0×–3.9×).
@@ -120,6 +115,10 @@ version you're running.
 Your settings, regions, level and session history are stored in `%APPDATA%\PhosphorXP`, not in
 the app folder, so updates never touch them. Any other files you keep in the app folder are left
 alone too.
+
+While EXP is moving, Phosphor XP also notes your level and % once a minute in
+`%APPDATA%\Phosphor\xp_samples.jsonl`. [Phosphor Loot](https://github.com/Codedheart/PhosphorLoot)
+reads it to show % of a level per hour in its training history. Nothing else uses it.
 
 The app has to be able to change its own folder, so keep the **PhosphorXP** folder somewhere you
 own, like **Documents** or the **Desktop**. If it's in Program Files, or was opened straight from
@@ -182,7 +181,7 @@ release** and click **Run workflow**. The zip appears on the run's page.
 To build the same zip locally instead, double-click **`build.bat`**.
 
 - `phosphor/reader.py`: pixel-font reader (numpy only).
-- `phosphor/stats.py`: EXP and meso bookkeeping.
+- `phosphor/stats.py`: EXP bookkeeping.
 - `phosphor/engine.py`: capture thread.
 - `phosphor/winapi.py`: user32 helpers.
 - `phosphor/ui.py`: the Tk overlay.

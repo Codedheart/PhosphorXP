@@ -1,7 +1,6 @@
 """Pixel-font templates for the MapleStory Worlds (Classic) HUD.
 
-The game draws its EXP readout and inventory meso count with tiny bitmap
-fonts. At UI scale 1.0 every glyph is a crisp pattern of whole pixels, so we
+The game draws its EXP readout with a tiny bitmap font. At UI scale 1.0 every glyph is a crisp pattern of whole pixels, so we
 can read them by template matching instead of a general OCR engine.
 
 Glyph shapes were transcribed from the MIT-licensed "Maple Classic Exp
@@ -71,31 +70,4 @@ def _exp_font() -> Font:
     return f
 
 
-# ---------------------------------------------------------- inventory mesos
-# Digits are 8 px tall; the comma hangs 2 px below the baseline.
-_MESO_ROWS, _MESO_TOP = 11, 1
-_MESO_DIGITS = {
-    "0": [".XXX.", "X...X", "X...X", "X...X", "X...X", "X...X", "X...X", ".XXX."],
-    "1": [".X", "XX", ".X", ".X", ".X", ".X", ".X", "XXX"],
-    "2": [".XXX.", "X...X", "....X", "...X.", "..X..", ".X...", "X....", "XXXXX"],
-    "3": [".XXX.", "X...X", "....X", "..XX.", "....X", "....X", "X...X", ".XXX."],
-    "4": ["...X.", "..XX.", ".X.X.", "X..X.", "XXXXX", "...X.", "...X.", "...X."],
-    "5": ["XXXXX", "X....", "X....", "XXXX.", "....X", "....X", "X...X", ".XXX."],
-    "6": ["..XX.", ".X...", "X....", "XXXX.", "X...X", "X...X", "X...X", ".XXX."],
-    "7": ["XXXXX", "....X", "...X.", "...X.", "..X..", "..X..", ".X...", ".X..."],
-    "8": [".XXX.", "X...X", "X...X", ".XXX.", "X...X", "X...X", "X...X", ".XXX."],
-    "9": [".XXX.", "X...X", "X...X", "X...X", ".XXXX", "....X", "...X.", ".XX.."],
-}
-
-
-def _meso_font() -> Font:
-    f = Font("meso", _MESO_ROWS, _MESO_TOP, 8)
-    for ch, pat in _MESO_DIGITS.items():
-        lead = 1 if ch == "1" else 0
-        f.glyphs[ch] = _grid(_MESO_ROWS, _MESO_TOP, pat, lead)
-    f.glyphs[","] = _grid(_MESO_ROWS, _MESO_TOP + 6, [".X", ".X", ".X", "X."], lead=1)
-    return f
-
-
 EXP_FONT = _exp_font()
-MESO_FONT = _meso_font()

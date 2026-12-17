@@ -1,8 +1,7 @@
-"""Read the EXP readout and inventory mesos from screen pixels.
+"""Read the EXP readout from screen pixels.
 
 Pipeline (pure numpy, no OCR engine):
- 1. Turn the crop into ink maps: a main channel (white EXP digits / dark meso
-    digits) and an accent channel (the green EXP brackets).
+ 1. Turn the crop into ink maps: a main channel (white EXP digits) and an accent channel (the green EXP brackets).
  2. Find the text band and estimate the game's UI scale from its height.
  3. Resample the crop back onto the font's native pixel grid (area average).
  4. Decode the line with dynamic programming: every native column is either
@@ -19,7 +18,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .fonts import EXP_FONT, MESO_FONT, Font
+from .fonts import EXP_FONT, Font
 
 ACCENT_GLYPHS = {"[", "]"}
 
@@ -324,51 +323,3 @@ def read_exp(rgb: np.ndarray, hint: Hint | None = None) -> tuple[ExpReading | No
         return None, hint
     return ExpReading(p[0], p[1], text, cost), h
 
-
-# ------------------------------------------------------------------- mesos
-def _inner_box(rgb: np.ndarray) -> tuple[slice, slice]:
-    """Rows/cols of the white meso text box inside a loose selection."""
-    bright = rgb.min(axis=2) > 200
-    rows = np.where(bright.mean(axis=1) > 0.5)[0]
-    if len(rows) == 0:
-        return slice(0, 0), slice(0, 0)
-    runs = np.split(rows, np.where(np.diff(rows) > 1)[0] + 1)
-    tall = [r for r in runs if len(r) >= 6]
-    # the meso box sits at the very bottom of the inventory window
-    run = tall[-1] if tall else max(runs, key=len)
-    r0, r1 = int(run[0]), int(run[-1])
-    cols = np.where(bright[r0:r1 + 1].mean(axis=0) > 0.3)[0]
-    if len(cols) == 0:
-        return slice(r0, r1 + 1), slice(None)
-    cruns = np.split(cols, np.where(np.diff(cols) > 1)[0] + 1)
-    c = max(cruns, key=len)                  # widest bright span = the text box
-    return slice(r0, r1 + 1), slice(int(c[0]), int(c[-1]) + 1)
-
-
-_MESO_RE = re.compile(r"\d{1,3}(,\d{3})*")
-
-
-def read_meso(rgb: np.ndarray, hint: Hint | None = None) -> tuple[int | None, Hint | None]:
-    rs, cs = _inner_box(rgb)
-    box = rgb[rs, cs].astype(np.float32)
-    if box.size == 0 or box.shape[0] < 6:
-        return None, hint
-    mx = box.max(axis=2)
-    hi = float(np.median(mx))
-    lo = float(mx.min())
-    if hi - lo < 60:
-        return None, hint
-    ink = np.clip((hi - mx) / (hi - lo), 0, 1)
-    # the box's own border/shadow lines are not text
-    ink[(ink > 0.4).mean(axis=1) > 0.5] = 0
-    ink[:, (ink > 0.4).mean(axis=0) > 0.8] = 0
-    ink = ink[None]
-
-    def ok(t: str) -> bool:
-        return bool(_MESO_RE.fullmatch(t.replace(" ", "")))
-
-    text, cost, h = read_line(ink, MESO_FONT, ink[0].sum(axis=1), hint=hint, accept=ok)
-    t = text.replace(" ", "")
-    if not ok(t) or cost > 0.6:
-        return None, hint
-    return int(t.replace(",", "")), h

@@ -1,4 +1,4 @@
-"""EXP and meso bookkeeping.
+"""EXP bookkeeping.
 
 The HUD shows EXP *within the current level* plus a percentage. From each
 reading we can bound the EXP the level requires:
@@ -283,66 +283,6 @@ class ExpTracker:
         if amount is None or not mid:
             return None
         return amount / mid * 100.0
-
-
-@dataclass
-class MesoTracker:
-    """Inventory meso balance. A value must be seen twice in a row before it counts."""
-    confirm: int = 2
-    start: int | None = None
-    balance: int | None = None
-    earned: int = 0
-    spent: int = 0
-    t0: float | None = None
-    _cand: int | None = None
-    _seen: int = 0
-
-    _rebase: bool = False
-
-    def reset(self) -> None:
-        self.__init__(confirm=self.confirm)  # type: ignore[misc]
-
-    def rebase(self) -> None:
-        """Next stable value replaces the balance without counting (after a pause)."""
-        self._rebase = True
-
-    def feed(self, t: float, value: int) -> str:
-        if value == self._cand:
-            self._seen += 1
-        else:
-            self._cand, self._seen = value, 1
-        if self._seen < self.confirm:
-            return "wait"
-        if self._rebase and self.balance is not None:
-            if value != self.balance:
-                self.start = (self.start or 0) + (value - self.balance)
-                self.balance = value
-            self._rebase = False
-            return "rebased"
-        if value == self.balance:
-            return "same"
-        if self.balance is None:
-            self.start = self.balance = value
-            self.t0 = t
-            return "baseline"
-        d = value - self.balance
-        if d > 0:
-            self.earned += d
-        else:
-            self.spent += -d
-        self.balance = value
-        return "change"
-
-    @property
-    def net(self) -> int:
-        return 0 if self.balance is None or self.start is None else self.balance - self.start
-
-    def rates(self, now: float) -> tuple[float, float] | None:
-        """(net/hr, earned/hr) since the baseline."""
-        if self.t0 is None or now - self.t0 < 30:
-            return None
-        h = (now - self.t0) / 3600.0
-        return self.net / h, self.earned / h
 
 
 class ActiveClock:

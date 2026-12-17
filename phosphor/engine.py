@@ -14,7 +14,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import winapi
-from .reader import Hint, read_exp, read_meso
+from .reader import Hint, read_exp
 
 # Window classes that can carry "MapleStory" in their title but aren't the game
 _NOT_GAME = ("Chrome_WidgetWin", "MozillaWindowClass", "CabinetWClass", "Notepad",
@@ -23,9 +23,9 @@ _NOT_GAME = ("Chrome_WidgetWin", "MozillaWindowClass", "CabinetWClass", "Notepad
 
 @dataclass
 class Result:
-    kind: str                  # "exp" | "meso" | "status"
+    kind: str                  # "exp" | "status"
     t: float                   # time.monotonic()
-    value: object = None       # ExpReading | int | str
+    value: object = None       # ExpReading | str
     ok: bool = False
 
 
@@ -37,11 +37,11 @@ class Engine(threading.Thread):
         self._stop = threading.Event()
         self.hold = threading.Event()     # set while the region picker is open
         self._lock = threading.Lock()
-        self._hints: dict[str, Hint | None] = {"exp": None, "meso": None}
+        self._hints: dict[str, Hint | None] = {"exp": None}
         self._hwnd: int | None = None
         self._next_find = 0.0
-        self.last_crop: dict[str, np.ndarray | None] = {"exp": None, "meso": None}
-        self.last_text: dict[str, str] = {"exp": "", "meso": ""}
+        self.last_crop: dict[str, np.ndarray | None] = {"exp": None}
+        self.last_text: dict[str, str] = {"exp": ""}
         self.game_rect: tuple[int, int, int, int] | None = None
 
     # ------------------------------------------------------------ control
@@ -96,7 +96,7 @@ class Engine(threading.Thread):
                 self._stop.wait(5.0)   # retry rather than die
 
     def _loop(self) -> None:
-        due = {"exp": 0.0, "meso": 0.0}
+        due = {"exp": 0.0}
         with new_mss() as sct:   # one instance per thread
             while not self._stop.is_set():
                 if self.hold.is_set():
@@ -104,7 +104,7 @@ class Engine(threading.Thread):
                     continue
                 now = time.monotonic()
                 game = self.locate_game()
-                for kind in ("exp", "meso"):
+                for kind in ("exp",):
                     if now < due[kind]:
                         continue
                     due[kind] = now + float(self.cfg[f"{kind}_interval"])
@@ -122,14 +122,9 @@ class Engine(threading.Thread):
                     self.last_crop[kind] = img
                     with self._lock:
                         hint = self._hints[kind]
-                    if kind == "exp":
-                        r, hint = read_exp(img, hint)
-                        self.last_text[kind] = r.text if r else "(unreadable)"
-                        self.out.put(Result("exp", now, r, r is not None))
-                    else:
-                        v, hint = read_meso(img, hint)
-                        self.last_text[kind] = f"{v:,}" if v is not None else "(not visible)"
-                        self.out.put(Result("meso", now, v, v is not None))
+                    r, hint = read_exp(img, hint)
+                    self.last_text[kind] = r.text if r else "(unreadable)"
+                    self.out.put(Result("exp", now, r, r is not None))
                     with self._lock:
                         self._hints[kind] = hint
                 self._stop.wait(0.1)

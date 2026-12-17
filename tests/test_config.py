@@ -35,3 +35,13 @@ def test_all_palettes_are_dark():
     for key, _name, _grp, col in PALETTES:
         assert lum(col["bg"]) < 0.12, key
         assert lum(col["fg"]) - lum(col["bg"]) > 0.35, key     # readable text
+
+
+def test_shared_folder_round_trip(tmp_path, monkeypatch):
+    from phosphor import shared
+    monkeypatch.setenv("PHOSPHOR_SHARED", str(tmp_path))
+    assert shared.append("xp_samples.jsonl", {"t": 100.0, "lv": 30, "pct": 12.5})
+    assert shared.append("xp_samples.jsonl", {"t": 200.0, "lv": 30, "pct": 14.0})
+    (tmp_path / "xp_samples.jsonl").open("a").write("{half a line")
+    assert [r["pct"] for r in shared.read("xp_samples.jsonl")] == [12.5, 14.0]
+    assert [r["t"] for r in shared.read("xp_samples.jsonl", since=150)] == [200.0]
