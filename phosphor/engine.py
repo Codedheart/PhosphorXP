@@ -37,7 +37,7 @@ class Engine(threading.Thread):
         super().__init__(daemon=True, name="phosphor-engine")
         self.cfg = cfg
         self.out = out
-        self._stop = threading.Event()
+        self._halt = threading.Event()
         self.hold = threading.Event()     # set while the region picker is open
         self._lock = threading.Lock()
         self._hints: dict[str, Hint | None] = {"exp": None}
@@ -50,7 +50,7 @@ class Engine(threading.Thread):
 
     # ------------------------------------------------------------ control
     def stop(self) -> None:
-        self._stop.set()
+        self._halt.set()
 
     def region_changed(self, kind: str) -> None:
         with self._lock:
@@ -97,7 +97,7 @@ class Engine(threading.Thread):
     # ---------------------------------------------------------------- loop
     def run(self) -> None:
         # a dead capture thread must never fail silently: log it and tell the overlay
-        while not self._stop.is_set():
+        while not self._halt.is_set():
             try:
                 self._loop()
                 return
@@ -110,14 +110,14 @@ class Engine(threading.Thread):
                 except OSError:
                     pass
                 self.out.put(Result("status", time.monotonic(), f"capture error: {e} (see error.log)"))
-                self._stop.wait(5.0)   # retry rather than die
+                self._halt.wait(5.0)   # retry rather than die
 
     def _loop(self) -> None:
         due = {"exp": 0.0}
         with new_mss() as sct:   # one instance per thread
-            while not self._stop.is_set():
+            while not self._halt.is_set():
                 if self.hold.is_set():
-                    self._stop.wait(0.2)
+                    self._halt.wait(0.2)
                     continue
                 now = time.monotonic()
                 game = self.locate_game()
@@ -146,7 +146,7 @@ class Engine(threading.Thread):
                     self.out.put(Result("exp", now, r, r is not None, level))
                     with self._lock:
                         self._hints[kind] = hint
-                self._stop.wait(0.1)
+                self._halt.wait(0.1)
 
 
 def new_mss():
