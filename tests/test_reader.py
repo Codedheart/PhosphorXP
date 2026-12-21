@@ -7,6 +7,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from phosphor.reader import parse_exp, read_exp  # noqa: E402
 
@@ -72,3 +73,24 @@ def test_percentage_only_readouts():
         r, _ = read_exp(load(name))
         assert r is not None, name
         assert (r.exp, r.pct) == (None, 71.68), (name, r)
+
+
+def test_the_gap_after_a_one_is_not_a_space():
+    """'1' is narrow: '[15.82%]' used to read as 5.82% whenever the EXP number was hidden."""
+    assert parse_exp("[1 5.82%]") == (None, 15.82)
+    assert parse_exp("[1 1 .37%]") == (None, 11.37)
+    assert parse_exp("1 0.64%") == (None, 10.64)
+    assert parse_exp("221 ,601 5.32%]") == (221_601, 5.32)         # that 1 belongs to the number
+    assert parse_exp("1. 19%.19 1 %.") is None
+    r, _ = read_exp(load("exp_split_one-1920x1080.png"))           # a real one: 12,668 [10.32%]
+    assert r.pct == 10.32
+
+
+def test_every_percentage_without_the_number():
+    import hud
+    for s in (1.0, 1.40625, 1.875):
+        hint = None
+        for i in range(0, 10_000, 97):
+            text = f"[{i / 100:.2f}%]"
+            r, hint = read_exp(hud.exp_text(text, s), hint)
+            assert r is not None and (r.exp, round(r.pct, 2)) == (None, i / 100), (s, text, r)

@@ -14,6 +14,8 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import winapi
+from .fonts import EXP_FONT
+from .level import read_level, search_rect
 from .reader import Hint, read_exp
 
 # Window classes that can carry "MapleStory" in their title but aren't the game
@@ -27,6 +29,7 @@ class Result:
     t: float                   # time.monotonic()
     value: object = None       # ExpReading | str
     ok: bool = False
+    level: int | None = None   # with "exp": the level on the status bar, when it can be read
 
 
 class Engine(threading.Thread):
@@ -42,6 +45,7 @@ class Engine(threading.Thread):
         self._next_find = 0.0
         self.last_crop: dict[str, np.ndarray | None] = {"exp": None}
         self.last_text: dict[str, str] = {"exp": ""}
+        self.last_level: int | None = None
         self.game_rect: tuple[int, int, int, int] | None = None
 
     # ------------------------------------------------------------ control
@@ -76,6 +80,19 @@ class Engine(threading.Thread):
                 return None
             return g[0] + region["x"], g[1] + region["y"], region["w"], region["h"]
         return region["x"], region["y"], region["w"], region["h"]
+
+    def _read_level(self, sct, rect, hint: Hint | None) -> int | None:
+        """The level badge, left of the EXP text: same moment, same scale. None if it isn't clear."""
+        if hint is None:
+            return None
+        middle = hint.y0 + (EXP_FONT.digit_top + EXP_FONT.digit_height / 2) * hint.s
+        area = search_rect(rect, float(middle), float(hint.s), self.game_rect)
+        if area is None:
+            return None
+        try:
+            return read_level(grab(sct, area), float(hint.s))
+        except Exception:                   # partly off screen...: the EXP reading still counts
+            return None
 
     # ---------------------------------------------------------------- loop
     def run(self) -> None:
@@ -124,7 +141,9 @@ class Engine(threading.Thread):
                         hint = self._hints[kind]
                     r, hint = read_exp(img, hint)
                     self.last_text[kind] = r.text if r else "(unreadable)"
-                    self.out.put(Result("exp", now, r, r is not None))
+                    level = self._read_level(sct, rect, hint) if r is not None else None
+                    self.last_level = level
+                    self.out.put(Result("exp", now, r, r is not None, level))
                     with self._lock:
                         self._hints[kind] = hint
                 self._stop.wait(0.1)

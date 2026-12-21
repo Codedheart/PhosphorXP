@@ -19,8 +19,8 @@ from .config import APP_NAME, Config, append_history
 from .version import VERSION
 from .engine import Engine, Result, grab, new_mss
 from .reader import read_exp
-from .celebrate import LevelUpFX
-from .stats import ActiveClock, ExpTracker, fmt_dur, fmt_int, fmt_short
+from .celebrate import LevelUpFX, MarkFX
+from .stats import ActiveClock, ExpTracker, MarkWatch, fmt_dur, fmt_int, fmt_mark, fmt_short
 from . import goals
 from .goals import Goal
 
@@ -44,7 +44,11 @@ class Overlay:
         now = time.monotonic()
         self.clock = ActiveClock(now)
         self.exp = ExpTracker()
-        self.exp.set_level(self.cfg.get("level"))      # remembered from last time
+        self.marks = MarkWatch()
+        self.mark_fx: MarkFX | None = None             # the small 10% cheer, while it plays
+        self.exp.set_level(self.cfg.get("level"), confirmed=False)   # remembered: checked once we read EXP
+        self.pct_only = False                          # the last reading had no EXP number
+        self.no_level_reads = 0                        # readings in a row that needed a level and had none
         self.goal = Goal.from_dict(self.cfg.get("goal"), tracked=0.0)   # what NEXT LV counts down to
         self.paused = False
         self.auto_idle = False
@@ -189,6 +193,8 @@ class Overlay:
     def _layout(self) -> None:
         if getattr(self, "fx", None):
             self.fx.stop()
+        if self.mark_fx:
+            self.mark_fx.stop()
         c, th = self.canvas, self.th
         c.delete("all")
         self.items.clear()
@@ -210,19 +216,21 @@ class Overlay:
             self._text("c1r", R, 8, self.f_mid, anchor="ne", color="mid")
             self._text("c2", L, 8 + lh + 2, self.f_mid, color="mid")
             self._text("c2r", R, 8 + lh + 2, self.f_mid, anchor="ne", color="mid")
+            self.mark_at = (R, 8 + lh + 2)           # no spare line here: the cheer borrows the timer's spot
         else:
             y = 7
             self._text("title", L, y, self.f_small, color="dim", glow=False)
             self._text("clock", R, y, self.f_small, anchor="ne", color="mid")
             y += sh + 2
             self._text("lbl_rate", L, y, self.f_small, color="dim", glow=False)
+            self._text("r5", L + self.f_small.measure("EXP / HOUR   "), y, self.f_small, color="mid")
             self._text("pct_rate", R, y, self.f_small, anchor="ne", color="mid")
             y += sh - 3
             self._text("rate", L, y, self.f_big)
-            # recent pace stacked in the empty space right of the big number
+            # right of the big number: the next 10% mark, with a line kept free above it for its cheer
             ry = y + max(0, (bh - 2 * sh) // 2) + 1
-            self._text("r5", R, ry, self.f_small, anchor="ne", color="mid")
-            self._text("r10", R, ry + sh, self.f_small, anchor="ne", color="mid")
+            self.mark_at = (R, ry)
+            self._text("mark", R, ry + sh, self.f_small, anchor="ne")
             y += max(bh, 2 * sh)
             c.create_line(L, y, R, y, fill=th["glow"], tags=("rule",))
             y += 4
@@ -245,7 +253,9 @@ class Overlay:
         t = el
         rate = self.exp.rate(t)
         r5 = self.exp.rate(t, 300)
-        r10 = self.exp.rate(t, 600)
+        # time to the next 10% mark, at the same pace as NEXT LV so the two always agree
+        mark = self.exp.next_mark
+        mark_in = fmt_mark(self.exp.eta_seconds(rate, mark)) if mark else ""
         eta = self.goal.seconds_left(self.exp, rate, el)   # session EXP/hr; to the goal (default: next level)
         self._check_goal(el)
         pct_h = self.exp.pct_of_level(rate)
@@ -267,24 +277,29 @@ class Overlay:
                 self._set("c2r", self.update_busy.replace("DOWNLOADING", "DL"), "warn")
             elif self.update_rel:
                 self._set("c2r", f"UPD {self.update_rel.tag} >", "warn")
+            elif self._no_level():
+                self._set("c2r", "SET LEVEL", "warn")
+            elif self.mark_fx:
+                self._set("c2r", "")
             else:
-                self._set("c2r", f"10M {fmt_short(r10)}", "mid")
+                self._set("c2r", f"{mark}% {mark_in}" if mark else "", "mid")
             return
 
         cursor = "█" if self.blink else " "
         self._set("title", f"PHOSPHOR-XP {cursor}")
         self._set("clock", state)
         self._set("lbl_rate", "EXP / HOUR")
-        self._set("pct_rate", f"{pct_h:.2f}% LV/H" if pct_h is not None else "")
+        self._set("pct_rate", f"{pct_h:.{2 if pct_h < 100 else 1 if pct_h < 1000 else 0}f}% LV/H" if pct_h is not None else "")
         self._set("rate", fmt_int(rate))
-        self._set("r5", f"5M {fmt_short(r5):>7}")
-        self._set("r10", f"10M {fmt_short(r10):>7}")
+        self._set("r5", f"5M {fmt_short(r5)}")
+        to = "" if (rate or 0) >= 1e7 else "IN "     # the big number needs the room
+        self._set("mark", f"{mark}% {to}{mark_in}" if mark else "")
         g = self.exp.gained if self.exp.started else None
         gp = self.exp.pct_of_level(g)
         self._set("gain", f"GAIN {fmt_int(g)}" + (f" ({gp:.1f}%)" if gp is not None else ""))
         self._set("lv", f"LV +{self.exp.levels}" if self.exp.levels else "")
         self._set("eta", *self._goal_line(eta))
-        lv = f"LV{self.exp.level} " if self.exp.level else ""
+        lv = f"LV{self.exp.level}{'' if self.exp.confirmed or not self.pct_only else '?'} " if self.exp.level else ""
         target = self.goal.target_text(self.exp.levels) if not self.goal.done else ""
         if target:                                   # goal ends in a later level: show where
             self._set("pos", target, "dim")
@@ -299,6 +314,8 @@ class Overlay:
             self._set("status", self._fit(f"UPDATE {self.update_rel.tag} >"), "warn")
         elif not self.cfg["exp_region"]:
             self._set("status", self._fit("RIGHT-CLICK > SELECT EXP REGION"), "warn")
+        elif self._no_level():
+            self._set("status", self._fit("CAN'T SEE YOUR LEVEL - RIGHT-CLICK > SET LEVEL"), "warn")
         elif now - self.last_exp_ok_at > 10:
             self._set("status", self._fit("> NO EXP READ - RIGHT-CLICK > WHAT IT SEES"), "warn")
         else:
@@ -464,28 +481,31 @@ class Overlay:
             return
         if r.kind == "exp" and r.ok:
             self.last_exp_ok_at = r.t
-            pct_only = r.value.exp is None
+            pct_only = self.pct_only = r.value.exp is None
             if pct_only:
                 req = self.exp.known_req()
                 est = f"~{fmt_short(r.value.pct / 100 * req)} " if req else ""
                 self.last_exp_text = f"EXP {est}[{r.value.pct:.2f}%]"
             else:
                 self.last_exp_text = f"EXP {r.value.exp:,} [{r.value.pct:.2f}%]"
+            self.exp.see_level(r.level)
             if self.paused:
                 return
             t = self.clock.elapsed(r.t)
             levels_before = self.exp.levels
             if pct_only:
                 res = self.exp.feed_pct(t, r.value.pct)
-                if res == "need_level":
-                    self.flash("ONLY % SHOWN - RIGHT-CLICK > SET LEVEL", 4)
             else:
                 res = self.exp.feed(t, r.value.exp, r.value.pct)
+            self.no_level_reads = self.no_level_reads + 1 if res == "need_level" else 0
             if self.exp.level != self.cfg.get("level"):
                 self.cfg["level"] = self.exp.level
                 self.cfg.save()
+            reached = self.marks.update(self.exp, res)
             if self.exp.levels > levels_before:
                 self.celebrate()
+            elif reached:
+                self.cheer_mark(reached)
             if res in ("gain", "level", "jump"):
                 self.last_gain_at = r.t
                 if self.auto_idle:
@@ -546,9 +566,13 @@ class Overlay:
             "levels": self.exp.levels,
         })
 
+    def _no_level(self) -> bool:
+        """Only the percentage is showing, and for a few seconds now nothing has said what level it's for."""
+        return self.no_level_reads >= 5
+
     def ask_level(self) -> None:
-        """Small themed prompt. Only needed when the HUD shows % only (1M+ EXP) and
-        the level hasn't been learned from an EXP number yet."""
+        """Small themed prompt. Only needed when the HUD shows % only (1M+ EXP) and the level
+        badge can't be read (covered, or an unusual UI size)."""
         th = self.th
         win = tk.Toplevel(self.root, bg=th["bg"], highlightthickness=1, highlightbackground=th["dim"])
         win.overrideredirect(True)
@@ -594,6 +618,19 @@ class Overlay:
         self.fx = LevelUpFX(self.canvas, self.th, big, self.f_small, self.W, self.H,
                             max(1, self.exp.levels), bool(self.cfg["compact"]),
                             on_done=lambda: setattr(self, "fx", None), subtitle=subtitle, **extra)
+
+    def cheer_mark(self, pct: int) -> None:
+        """A small '60% REACHED!' by the 10% timer. It never covers other numbers."""
+        compact = bool(self.cfg["compact"])
+        if self.fx or (compact and (self.update_busy or self.update_rel)):
+            return                               # a level-up is playing, or the update notice has the spot
+        if self.mark_fx:
+            self.mark_fx.stop()
+        short = compact or (self.exp.rate(self.clock.elapsed(time.monotonic())) or 0) >= 1e7
+        self.mark_fx = MarkFX(self.canvas, self.th, self.f_mid if compact else self.f_small, *self.mark_at,
+                              f"{pct}% DONE!" if short else f"{pct}% REACHED!",
+                              on_done=lambda: setattr(self, "mark_fx", None))
+        self._render()
 
     def toggle_compact(self) -> None:
         self.cfg["compact"] = not self.cfg["compact"]
@@ -682,6 +719,8 @@ class Overlay:
         m.add_cascade(label=f"Goal: {self.goal.menu_text()}" + (" (done)" if self.goal.done else ""), menu=gm)
         m.add_command(label="Set level...", command=self.ask_level)
         m.add_command(label="Test level-up animation", command=self.celebrate)
+        m.add_command(label="Test 10% mark animation",
+                      command=lambda: self.cheer_mark(((self.exp.next_mark or 70) - 10) or 10))
         m.add_separator()
         v = tk.BooleanVar(value=self.cfg["compact"])
         m.add_checkbutton(label=f"Compact    [{hk['compact']}]", variable=v, command=self.toggle_compact)
@@ -1083,7 +1122,7 @@ class Overlay:
                 txt_l.configure(text=("read: " + self.engine.last_text.get(kind, "")) if region else "no region set")
             g = self.engine.game_rect
             info.configure(text=f"game window: {'%dx%d at %d,%d' % (g[2], g[3], g[0], g[1]) if g else 'not found'}\n"
-                                f"level: {self.exp.level or '?'}   needs ~{fmt_int(self.exp.known_req() or self.exp.req_mid)} EXP"
+                                f"level: {self.exp.level or '?'} (on screen: {self.engine.last_level or 'not read'})   needs ~{fmt_int(self.exp.known_req() or self.exp.req_mid)} EXP"
                                 f"   rejected/rebased: {self.exp.rejected}")
             win.after(1000, refresh)
 

@@ -7,9 +7,9 @@ screen recorder would. For mesos per hour, use its sibling app
 
 ```
 PHOSPHOR-XP █              ● 00:20:04
-EXP / HOUR                  9.30% LV/H
-1,200,300                     5M 1.26M
-                             10M 1.22M
+EXP / HOUR   5M 1.26M       9.30% LV/H
+1,200,300
+                           80% IN 1:48
 GAIN 67,003 (70.0%)             LV +1
 NEXT LV 00:06:09              @71.68%
 > EXP 68,601 [71.68%]
@@ -39,7 +39,7 @@ If you change the game's resolution or UI size, select it again. All settings ar
 |---|---|
 | Drag | Move the overlay |
 | Double-click | Switch between full and compact view |
-| Right-click | Menu: pause, reset, regions, **What it sees…**, **Test level-up animation**, opacity, auto-pause, **Color palette** (18 themes, each shown in its own colors), **Check for updates** and the automatic-check toggle, the current version |
+| Right-click | Menu: pause, reset, regions, **What it sees…**, **Test level-up animation**, **Test 10% mark animation**, opacity, auto-pause, **Color palette** (18 themes, each shown in its own colors), **Check for updates** and the automatic-check toggle, the current version |
 | `Ctrl+Shift+F6` | Pause / resume (EXP gained while paused isn't counted) |
 | `Ctrl+Shift+F7` | Reset the session (the old one is saved to `history.csv`) |
 | `Ctrl+Shift+F8` | Click-through on/off. While it's on, mouse clicks pass through to the game, so use this key to turn it off again |
@@ -52,16 +52,22 @@ hotkeys in `config.json`.
 
 - **EXP / HOUR**: net EXP gained since the session started, divided by active (unpaused) time.
   Deaths count as losses.
-- **5M / 10M** (right of the big number): EXP/hour over just the last 5 or 10 minutes.
+- **5M** (next to EXP / HOUR): EXP/hour over just the last 5 minutes.
+- **60% IN 6:09** (right of the big number): time to the next 10% mark, a small target to aim for on the way to
+  the level. At 55% it counts to 60%, then to 70%, and from 90% on it counts to the level-up. It
+  uses your session EXP/HOUR, like **NEXT LV**. The compact view shows it as `60% 6:09`.
+  When you get there, **60% REACHED!** lights up in the space just above it for a few seconds
+  (in the compact view, `60% DONE!` takes the timer's place), without covering your other numbers.
 - **% LV/H**: the hourly rate as a percentage of your current level.
 - **NEXT LV**: time to level, based on your session EXP/HOUR. You can point it at a different
   target instead; see **Goals** below.
 - **Over 1,000,000 EXP:** once you have a million EXP in a level, the HUD shows only the percentage.
-  Phosphor XP keeps tracking by converting that percentage to EXP with the level's EXP table. It
-  learns your level the first time it sees the EXP number, follows your level-ups and remembers the
-  level between sessions. If the first time you use it you're already past 1M, right-click and
-  choose **Set level…** once. The overlay shows the level it's using next to your percentage
-  (e.g. `LV62 @71.68%`).
+  Phosphor XP keeps tracking with just the percentage: your level says how much EXP it's a
+  percentage of. It reads your level from the orange **LV.** badge at the left end of the game's
+  status bar with every EXP reading, so there's nothing to set up. The overlay shows the level it's
+  using next to your percentage (e.g. `LV62 @71.68%`). If the badge is covered it carries on with
+  the last level it knew (`LV62?` if that's only remembered from last time); you can also type it
+  under right-click > **Set level…**.
 - **Auto-pause when no EXP** (off by default): stops the clock after N seconds without EXP and removes the idle time past that point,
   so town trips don't drag your rate down.
 
@@ -93,10 +99,14 @@ range. This means:
 
 - Garbled reads are thrown out.
 - Level-ups are detected without an EXP table: the gain is `(level total − old EXP) + new EXP`.
-  A drop of 15+ percentage points (e.g. 98% → 0.4%) is always treated as a level-up, since dying
-  costs far less than that. Each level-up plays a short CRT celebration on the overlay.
+  A drop of 15+ percentage points (e.g. 98% → 0.4%) can only be a level-up, since dying costs far
+  less than that, and the new reading has to fit the next level. Each level-up plays a short CRT celebration on the overlay.
 - Anything unusual (a level-up, an EXP drop, a big jump, a character switch) has to show up in two
   readings in a row before it counts.
+- When only the percentage is showing there's no number to check it against, so the rules are
+  stricter: a level-up only counts when the level badge goes up too, other changes need three
+  readings in a row, and a sudden change of more than 8% of a level is never counted
+  as EXP. A lost digit (`98.82%` read as `8.82%`) can't pass for a level-up.
 
 The reader doesn't use an OCR engine. It matches the game's own pixel font after scaling the crop
 back to its native size, and it handles crisp 1:1 and smoothly scaled UI (tested at 1.0×–3.9×).

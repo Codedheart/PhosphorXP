@@ -1,4 +1,5 @@
-"""A little phosphor-terminal level-up celebration, drawn on the overlay canvas."""
+"""Little phosphor-terminal celebrations, drawn on the overlay canvas: the big level-up one in the
+middle, and a small one for each 10% mark that stays in its own spot."""
 from __future__ import annotations
 
 import random
@@ -162,5 +163,59 @@ class LevelUpFX:
             except Exception:
                 pass
         self.c.delete("fx")
+        if self.on_done:
+            self.on_done()
+
+
+class MarkFX:
+    """'60% REACHED!' in one text line, right-aligned at (x, y). It never draws outside that line."""
+    SWEEP, GLOW, HOLD, FADE = 8, 38, 102, 120      # frame each stage ends on (~4 s in all)
+
+    def __init__(self, canvas, theme: dict, font, x: int, y: int, text: str, on_done=None) -> None:
+        self.c, self.th, self.on_done = canvas, theme, on_done
+        self.x, self.y, self.text = x, y, text
+        self.w, self.h = font.measure(text) + 6, font.metrics("linespace")
+        self.box = canvas.create_rectangle(x, y, x, y, outline="", fill=theme["fg"], tags=("markfx",))
+        self.label = canvas.create_text(x, y, text="", font=font, anchor="ne", fill=theme["bg"],
+                                        tags=("markfx",))
+        canvas.tag_raise("scan")
+        canvas.tag_raise("rule")
+        self.frame = 0
+        self._job = None
+        self.alive = True
+        self._step()
+
+    def _step(self) -> None:
+        if not self.alive:
+            return
+        f, c, th = self.frame, self.c, self.th
+        if f <= self.SWEEP:                          # a bright bar sweeps out from the right
+            right = self.x + 3
+            c.coords(self.box, right - self.w * f / self.SWEEP, self.y + 3, right, self.y + self.h - 1)
+        elif f <= self.GLOW:                         # dark letters on the bar, which pulses
+            c.itemconfigure(self.label, text=self.text)
+            c.itemconfigure(self.box, fill=th["warn"] if ((f - self.SWEEP) // 10) % 2 else th["fg"])
+        elif f <= self.HOLD:                         # the bar goes out, the letters stay lit
+            c.itemconfigure(self.box, fill="")
+            c.itemconfigure(self.label, fill=th["warn"])
+        else:                                        # and fade
+            k = (f - self.HOLD) * 3 // (self.FADE - self.HOLD + 1)
+            c.itemconfigure(self.label, fill=(th["mid"], th["dim"], th["glow"])[k])
+        self.frame += 1
+        if self.frame > self.FADE:
+            self.stop()
+            return
+        self._job = c.after(FPS_MS, self._step)
+
+    def stop(self) -> None:
+        if not self.alive:
+            return
+        self.alive = False
+        if self._job:
+            try:
+                self.c.after_cancel(self._job)
+            except Exception:
+                pass
+        self.c.delete("markfx")
         if self.on_done:
             self.on_done()

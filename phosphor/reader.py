@@ -213,7 +213,11 @@ def read_line(ink: np.ndarray, font: Font, band_profile: np.ndarray,
 _STRICT_RE = re.compile(r"(\d[\d,.]*)\[(\d{1,3})\.(\d{2})%\]?")
 _LOOSE_RE = re.compile(r"(\d[\d,. ]*?)\s+(\d{1,3})\.(\d{2})%\]")
 # percentage on its own ("[78.82%]" or "78.82%"): the HUD drops the number at 1,000,000+ EXP
-_PCT_ONLY_RE = re.compile(r"(?<![\d,])\[?(\d{1,3})\.(\d{2})%")
+_PCT_BRACKET_RE = re.compile(r"\[[ .]*(\d{1,3})\.(\d{2})%")
+_PCT_ONLY_RE = re.compile(r"(?<![\d,])(\d{1,3})\.(\d{2})%")
+# "1" is a narrow digit in a full-width cell, so the air after it can pass for a space: "[1 5.82%]"
+# is 15.82%, not 5.82%. (A "1" that ends a longer number has a digit or comma right before it.)
+_SPLIT_ONE_RE = re.compile(r"(?<![\d,.])1 +(?=(?:\d|1 +\d|\d +\d)\.\d{2}%)")
 
 
 @dataclass
@@ -237,9 +241,12 @@ def parse_exp(text: str) -> tuple[int | None, float] | None:
     """'68,601 [71.68%]' -> (68601, 71.68); '[78.82%]' -> (None, 78.82).
     Tolerates split digits and a faint '['."""
     t = re.sub(r"\s*([,.%])\s*", r"\1", text)
+    t = _SPLIT_ONE_RE.sub("1", t)
     ms = list(_STRICT_RE.finditer(t.replace(" ", ""))) or list(_LOOSE_RE.finditer(t))
     if not ms:
-        po = list(_PCT_ONLY_RE.finditer(t))
+        if t.count("%") != 1:
+            return None                 # one percentage, or it's garbage
+        po = list((_PCT_BRACKET_RE if "[" in t else _PCT_ONLY_RE).finditer(t))
         if not po:
             return None
         pct = int(po[-1].group(1)) + int(po[-1].group(2)) / 100.0
