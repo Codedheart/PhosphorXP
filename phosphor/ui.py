@@ -200,7 +200,7 @@ class Overlay:
         self.items.clear()
         compact = bool(self.cfg["compact"])
         # width follows the font so Windows display scaling (125%, 150%...) still fits
-        W = max(W_FULL, int(self.f_mid.measure("M") * 30))
+        W = max(W_FULL, int(self.f_mid.measure("M") * 32))
         L, R = 12, W - 12
         lh = self.f_mid.metrics("linespace")
         sh = self.f_small.metrics("linespace")
@@ -223,7 +223,9 @@ class Overlay:
             self._text("clock", R, y, self.f_small, anchor="ne", color="mid")
             y += sh + 2
             self._text("lbl_rate", L, y, self.f_small, color="dim", glow=False)
-            self._text("r5", L + self.f_small.measure("EXP / HOUR   "), y, self.f_small, color="mid")
+            # midway between its neighbours: there's barely a character to spare on scaled displays
+            left, right = L + self.f_small.measure("EXP / HOUR"), R - self.f_small.measure("00.00% LV/H")
+            self._text("r5", (left + right) // 2, y, self.f_small, anchor="n", color="mid")
             self._text("pct_rate", R, y, self.f_small, anchor="ne", color="mid")
             y += sh - 3
             self._text("rate", L, y, self.f_big)
@@ -299,7 +301,7 @@ class Overlay:
         self._set("gain", f"GAIN {fmt_int(g)}" + (f" ({gp:.1f}%)" if gp is not None else ""))
         self._set("lv", f"LV +{self.exp.levels}" if self.exp.levels else "")
         self._set("eta", *self._goal_line(eta))
-        lv = f"LV{self.exp.level}{'' if self.exp.confirmed or not self.pct_only else '?'} " if self.exp.level else ""
+        lv = f"LV{self.exp.level}{' ' if self.exp.confirmed or not self.pct_only else '?'}" if self.exp.level else ""
         target = self.goal.target_text(self.exp.levels) if not self.goal.done else ""
         if target:                                   # goal ends in a later level: show where
             self._set("pos", target, "dim")
