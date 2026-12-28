@@ -1,6 +1,6 @@
 @echo off
 rem ============================================================================
-rem  Builds a share-ready copy of Phosphor XP that needs NO Python:
+rem  Builds a share-ready copy of Phosphor XP:
 rem     PhosphorXP-windows.zip   ->  friends unzip it and run PhosphorXP.exe
 rem  Only the person building needs Python (3.10+). Run this on Windows.
 rem ============================================================================
@@ -62,7 +62,7 @@ powershell -NoProfile -Command "Compress-Archive -Path 'dist\PhosphorXP' -Destin
 
 echo.
 echo  Done!  Send your friends:  %CD%\PhosphorXP-windows.zip
-echo  (They unzip it and double-click PhosphorXP\PhosphorXP.exe - no Python needed.)
+echo  (They unzip it and double-click PhosphorXP\PhosphorXP.exe.)
 echo.
 explorer /select,"%CD%\PhosphorXP-windows.zip"
 pause

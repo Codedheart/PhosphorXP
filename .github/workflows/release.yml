@@ -1,4 +1,4 @@
-# Builds the no-Python Windows download on GitHub's servers.
+# Builds the Windows download on GitHub's servers.
 #
 #  * Push a tag like v1.0  ->  a Release is created with PhosphorXP-windows.zip attached.
 #  * Actions tab > "Build Windows release" > Run workflow  ->  test build you can download
@@ -76,5 +76,5 @@ jobs:
           files: PhosphorXP-windows.zip
           generate_release_notes: true
           body: |
-            **Download `PhosphorXP-windows.zip` below**, right-click > Extract All, then run `PhosphorXP\PhosphorXP.exe`. No Python needed.
+            **Download `PhosphorXP-windows.zip` below**, right-click > Extract All, then run `PhosphorXP\PhosphorXP.exe`.
             If Windows shows "Windows protected your PC", click **More info** > **Run anyway**.
