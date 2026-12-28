@@ -5,15 +5,11 @@ CRT-terminal look and 18 color palettes. It reads the EXP numbers off your scree
 screen recorder would. For mesos per hour, use its sibling app
 [Phosphor Loot](https://github.com/Codedheart/PhosphorLoot), which reads every meso pickup.
 
-```
-PHOSPHOR-XP █              ● 00:20:04
-EXP / HOUR   5M 1.26M       9.30% LV/H
-1,200,300
-                           80% IN 1:48
-GAIN 67,003 (70.0%)             LV +1
-NEXT LV 00:06:09              @71.68%
-> EXP 68,601 [71.68%]
-```
+<p align="center">
+  <a href="docs/demo.mp4"><img src="docs/demo.gif" width="800" alt="Demo of Phosphor XP: EXP per hour, the countdown to the next 10% mark, a level-up and the compact view"></a>
+  <br>
+  <a href="docs/demo.mp4">Watch it in full quality</a>
+</p>
 
 ## Download (no Python needed)
 
@@ -32,6 +28,12 @@ under *Assets*.
 The region is saved relative to the game window, so you can move the game without redoing it.
 If you change the game's resolution or UI size, select it again. All settings are saved in
 `%APPDATA%\PhosphorXP` and carry over to new versions.
+
+## At a glance
+
+<p align="center">
+  <a href="docs/infographic.png"><img src="docs/infographic.png" width="640" alt="How to read the Phosphor XP overlay, how to select the EXP region the first time, and the controls. The same information is written out below."></a>
+</p>
 
 ## Controls
 
