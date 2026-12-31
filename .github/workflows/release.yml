@@ -17,9 +17,9 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -34,8 +34,11 @@ jobs:
       - name: Fetch VT323 font
         shell: pwsh
         run: |
-          Invoke-WebRequest -UseBasicParsing 'https://github.com/google/fonts/raw/main/ofl/vt323/VT323-Regular.ttf' -OutFile 'phosphor/assets/VT323-Regular.ttf'
-          Invoke-WebRequest -UseBasicParsing 'https://github.com/google/fonts/raw/main/ofl/vt323/OFL.txt' -OutFile 'phosphor/assets/VT323-OFL.txt'
+          # retries, so a hiccup on GitHub's side doesn't fail the whole build
+          $fonts = 'https://raw.githubusercontent.com/google/fonts/main/ofl/vt323'
+          curl.exe -fsSL --fail-early --retry 6 --retry-delay 10 --retry-all-errors `
+            -o phosphor/assets/VT323-Regular.ttf "$fonts/VT323-Regular.ttf" `
+            -o phosphor/assets/VT323-OFL.txt "$fonts/OFL.txt"
 
       - name: Stamp version from tag
         if: github.ref_type == 'tag'
@@ -64,14 +67,14 @@ jobs:
 
       - name: Upload build (manual runs)
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: PhosphorXP-windows
           path: PhosphorXP-windows.zip
 
       - name: Publish release (tag pushes)
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: PhosphorXP-windows.zip
           generate_release_notes: true
