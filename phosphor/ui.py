@@ -43,6 +43,7 @@ class Overlay:
 
         now = time.monotonic()
         self.clock = ActiveClock(now)
+        self.clock.pause(now)                          # runs from the first EXP reading, see _handle
         self.exp = ExpTracker()
         self.marks = MarkWatch()
         self.mark_fx: MarkFX | None = None             # the small 10% cheer, while it plays
@@ -494,12 +495,18 @@ class Overlay:
             if self.paused:
                 return
             t = self.clock.elapsed(r.t)
-            levels_before = self.exp.levels
+            levels_before, was_started = self.exp.levels, self.exp.started
             if pct_only:
                 res = self.exp.feed_pct(t, r.value.pct)
             else:
                 res = self.exp.feed(t, r.value.exp, r.value.pct)
             self.no_level_reads = self.no_level_reads + 1 if res == "need_level" else 0
+            if self.exp.started and not was_started:
+                # The session starts here, not when the app was opened: waiting for the game isn't
+                # training. (Counting it, then taking it back off as idle time, left the first reading
+                # in the future and the rates blank until the clock caught up with it.)
+                self.clock.start(r.t)
+                self.last_gain_at = r.t
             if self.exp.level != self.cfg.get("level"):
                 self.cfg["level"] = self.exp.level
                 self.cfg.save()
@@ -534,7 +541,8 @@ class Overlay:
             self.paused = False
             self.auto_idle = False
             self.exp.rebase()
-            self.clock.start(now)
+            if self.exp.started:
+                self.clock.start(now)
             self.last_gain_at = now
             self.flash("RESUMED", 2)
         else:
@@ -550,7 +558,7 @@ class Overlay:
             left = self.goal.timer_left(tracked)     # the session clock restarts at 0: keep time left
             self.goal.start(-(self.goal.value - (left or 0.0)))
         self.exp.reset()
-        self.clock.reset(now, running=not self.paused)
+        self.clock.reset(now, running=False)         # until the next reading
         self.auto_idle = False
         self.last_gain_at = now
         self.flash("SESSION RESET", 2)
